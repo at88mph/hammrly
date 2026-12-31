@@ -14,6 +14,141 @@ Set `HAMMRLY_KUEUE_ROUTING_MODE=accounting` on the orchestrator.
 
 Legacy deploys keep `HAMMRLY_KUEUE_ROUTING_MODE=legacy` (per-`workload.kind` LocalQueue only).
 
+## Sample installation: “Science Users” tenant
+
+This section is a **platform-admin** recipe. End users submit jobs with their normal JWT and optional `project_id`; they do **not** configure Kueue or cohorts.
+
+### What users see vs what the cluster has
+
+| Layer | Who cares | What it is |
+|--------|-----------|------------|
+| **`tenant_id` in JWT** | Users (as org/community) | e.g. `science-users` — same value Hammrly puts on `hammrly.io/tenant-id`. Often matches IdP group or community name. |
+| **`project_id` on submit** | Users (teams) | Team workspace id from Hammrly (`GET /v1/projects`), e.g. `lsst-prep`. Omit for a **personal** workspace (orchestrator creates `personal-<hash>`). |
+| **`user_id` in JWT** | Users | Their subject; Hammrly labels Jobs with `hammrly.io/user-id`. |
+| **Kueue Cohort** | Platform / cluster ops only | **Not exposed in the API.** Groups ClusterQueues that may **borrow** each other's spare concurrent capacity. Usually **one cohort per Hammrly tenant** (all Science Users CQs in one cohort). |
+| **ClusterQueue** | Platform only | **Concurrent quota bucket** for one solo user or one team project. Hammrly picks the CQ from tenant + user + effective project (see below). |
+| **LocalQueue** | Platform only (name appears on Job label) | Namespace-scoped **router**: every Job gets `kueue.x-k8s.io/queue-name=<LocalQueue>`. Users rarely read this; admins use it for routing and quota sync. |
+
+Users experience quota as “my job is **running** or **pending**,” optionally via portal/query once quota sync is on. They do **not** need to know the cohort name `science-users-cohort`.
+
+### Hammrly → Kueue mapping (accounting mode)
+
+Assume `HAMMRLY_KUEUE_ROUTING_MODE=accounting` and workload namespace `hammrly-workloads` (your Helm `k8sWorkloadNamespace`).
+
+| Hammrly identity | Effective `project_id` | Backing **ClusterQueue** | **LocalQueue** (interactive) | **LocalQueue** (batch / `headless`) |
+|------------------|------------------------|--------------------------|------------------------------|-------------------------------------|
+| Tenant `science-users`, user `alice@univ.edu`, no `project_id` | `personal-<hash>` | `cq-science-users-u-alice-univ-edu` * | `lq-science-users-u-alice-univ-edu-interactive` | `lq-science-users-u-alice-univ-edu-batch` |
+| Same tenant, user `bob`, team project `lsst-prep` | `lsst-prep` | `cq-science-users-p-lsst-prep` | `lq-science-users-p-lsst-prep-interactive` | `lq-science-users-p-lsst-prep-batch` |
+
+\*Long or special `user_id` / `tenant_id` / `project_id` values are **normalized** (`safe_kueue_segment`: lowercase, safe chars, hash if too long). Always read the label on a test Job after deploy rather than guessing the segment.
+
+**Mental model:** In Hammrly, **tenant ≈ cohort membership**; **solo user ≈ one ClusterQueue**; **team project ≈ one ClusterQueue** shared by members; **LocalQueue ≈ per-user or per-project submit lane** (interactive vs batch) in the shared workload namespace.
+
+### Example Kueue objects (GitOps)
+
+**1. Cohort** — one per tenant community (Science Users). Cluster-scoped; not created by Hammrly in `labels_only` mode.
+
+```yaml
+apiVersion: kueue.x-k8s.io/v1beta1
+kind: Cohort
+metadata:
+  name: science-users-cohort
+spec: {}
+```
+
+Point orchestrator provisioning at this name when using `full` mode:
+
+```yaml
+# helm orchestrator.session.kueue (values)
+routingMode: accounting
+provisioningMode: labels_only   # or full if orchestrator may create CQs
+tenantCohortName: science-users-cohort
+```
+
+**2. ClusterQueue — solo user Alice** (concurrent cap for her personal workspace)
+
+```yaml
+apiVersion: kueue.x-k8s.io/v1beta1
+kind: ClusterQueue
+metadata:
+  name: cq-science-users-u-alice-univ-edu   # match first real Job’s backing CQ after a test submit
+spec:
+  cohort: science-users-cohort
+  namespaceSelector: {}
+  resourceGroups:
+    - coveredResources: ["cpu", "memory"]
+      flavors:
+        - name: default
+          resources:
+            - name: cpu
+              nominalQuota: 32
+            - name: memory
+              nominalQuota: 64Gi
+  # borrowingLimit: ...   # optional; cohort FairShare / borrow policy
+```
+
+**3. ClusterQueue — team project `lsst-prep`**
+
+```yaml
+apiVersion: kueue.x-k8s.io/v1beta1
+kind: ClusterQueue
+metadata:
+  name: cq-science-users-p-lsst-prep
+spec:
+  cohort: science-users-cohort
+  namespaceSelector: {}
+  resourceGroups:
+    - coveredResources: ["cpu", "memory", "nvidia.com/gpu"]
+      flavors:
+        - name: default
+          resources:
+            - name: cpu
+              nominalQuota: 128
+            - name: memory
+              nominalQuota: 256Gi
+            - name: nvidia.com/gpu
+              nominalQuota: 4
+```
+
+**4. LocalQueues** — in the **same namespace** where Hammrly creates Jobs (`hammrly-workloads`). Each references its ClusterQueue.
+
+```yaml
+apiVersion: kueue.x-k8s.io/v1beta1
+kind: LocalQueue
+metadata:
+  name: lq-science-users-u-alice-univ-edu-interactive
+  namespace: hammrly-workloads
+spec:
+  clusterQueue: cq-science-users-u-alice-univ-edu
+---
+apiVersion: kueue.x-k8s.io/v1beta1
+kind: LocalQueue
+metadata:
+  name: lq-science-users-u-alice-univ-edu-batch
+  namespace: hammrly-workloads
+spec:
+  clusterQueue: cq-science-users-u-alice-univ-edu
+```
+
+Repeat the LocalQueue pair for each team project (`lq-science-users-p-lsst-prep-interactive` / `-batch`).
+
+**5. Hammrly `projects` row (team only)** — personal projects are created on first submit; seed teams in Postgres if you want `project_id: lsst-prep` accepted before submit:
+
+```sql
+INSERT INTO projects (project_id, tenant_id, name, flags)
+VALUES ('lsst-prep', 'science-users', 'LSST prep', '{}'::jsonb);
+```
+
+### Minimal rollout on a dev cluster
+
+1. Run orchestrator migrations; deploy gateway, orchestrator, query (legacy routing is fine initially).
+2. Apply **Cohort** + **ClusterQueues** + **LocalQueues** for one test user and one test project (names from a dry-run submit or the table above).
+3. Set `routingMode: accounting`; submit as Alice (no `project_id`) and as Bob with `"project_id": "lsst-prep"`.
+4. `kubectl get job -n hammrly-workloads -o yaml` → confirm `kueue.x-k8s.io/queue-name` and `hammrly.io/project-id`.
+5. Optional: `quotaSyncEnabled: true` → `GET /v1/quota/clusterqueue/cq-science-users-u-alice-univ-edu`.
+
+Platform-wide **ResourceFlavor** / node labels must match your three-node pool (CPU-only dev clusters can omit GPU from CQ `coveredResources`).
+
 ## Provisioning
 
 `HAMMRLY_KUEUE_PROVISIONING_MODE`:
