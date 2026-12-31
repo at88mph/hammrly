@@ -1,18 +1,18 @@
 dependencies:
 - name: hammrly-gateway
   repository: file://../gateway
-  version: 0.6.0
+  version: 0.7.0
 - name: hammrly-orchestrator
   repository: file://../orchestrator
-  version: 0.6.0
+  version: 0.7.0
 - name: hammrly-query
   repository: file://../query
-  version: 0.6.0
+  version: 0.7.0
 - name: hammrly-catalog
   repository: file://../catalog
-  version: 0.6.0
+  version: 0.7.0
 - name: hammrly-portal
   repository: file://../portal
-  version: 0.6.0
-digest: sha256:bd5cad27aa2febf695b948542b1f818b3fe0d1bca8f08263cccf9ea79cb7d57d
-generated: "2026-12-31T05:16:33.401254132Z"
+  version: 0.7.0
+digest: sha256:fe1af5a6afd2fab857980d6025ad372d520f510248483557e6ddcea5537ef4ad
+generated: "2026-12-31T22:25:56.561081046Z"
