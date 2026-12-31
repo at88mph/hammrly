@@ -24,6 +24,7 @@ from hammrly_orchestrator.k8s.labels import (
     normalize_user_id_label_value,
     resource_names_from_campaign,
 )
+from hammrly_orchestrator.k8s.kueue_routing import resolve_kueue_local_queue, resolve_submit_namespace
 from hammrly_orchestrator.k8s.pod_spec import build_pod_template
 
 logger = logging.getLogger(__name__)
@@ -55,14 +56,14 @@ class JobSetSubmitter:
         *,
         manifest_entries: list[dict[str, Any]],
     ) -> dict[str, Any]:
-        ns = self._settings.k8s_namespace
+        ns = resolve_submit_namespace(self._settings, campaign_envelope)
         campaign_id = str(campaign_envelope["campaign_id"])
         template = campaign_envelope["template"]
         item_count = len(manifest_entries)
         if item_count < 1:
             raise ValueError("campaign JobSet requires at least one item")
 
-        queue_name = self._settings.kueue_local_queue_for_workload_kind("headless")
+        queue_name = resolve_kueue_local_queue(self._settings, campaign_envelope)
         user_label = normalize_user_id_label_value(campaign_envelope["user_id"])
         labels = base_labels_for_campaign_jobset(
             campaign_envelope,

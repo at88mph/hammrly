@@ -42,6 +42,12 @@ The orchestrator sets the Redis client `socket_timeout` to **block_ms + 5 second
 | `HAMMRLY_KUEUE_QUEUE_CARTA` | _(unset)_ | Override for `carta` |
 | `HAMMRLY_KUEUE_QUEUE_CONTRIBUTED` | _(unset)_ | Override for `contributed` |
 | `HAMMRLY_KUEUE_QUEUE_HEADLESS` | _(unset)_ | Override for `headless` |
+| `HAMMRLY_KUEUE_ROUTING_MODE` | `legacy` | `accounting` routes LocalQueues by tenant/user/project (see [kueue-accounting.md](../../docs/kueue-accounting.md)) |
+| `HAMMRLY_KUEUE_PROVISIONING_MODE` | `labels_only` | `localqueue_only` or `full` to create Kueue CRDs (requires RBAC) |
+| `HAMMRLY_KUEUE_TENANT_COHORT_NAME` | _(unset)_ | Kueue cohort when provisioning ClusterQueues (`full` mode) |
+| `HAMMRLY_KUEUE_QUOTA_SYNC_ENABLED` | `false` | Publish LocalQueue/ClusterQueue status to Redis for the query service |
+| `HAMMRLY_KUEUE_QUOTA_SYNC_INTERVAL_SEC` | `30` | Poll interval when watch is unavailable |
+| `HAMMRLY_K8S_DEDICATED_NAMESPACE_PER_USER` | `false` | Submit solo-user workloads to a dedicated namespace |
 | `HAMMRLY_K8S_SERVICE_TYPE` | `ClusterIP` | Kubernetes Service `spec.type` when `needs_service` is true |
 | `HAMMRLY_K8S_INGRESS_HOST` | _(unset)_ | Ingress `spec.rules[].host` when `needs_ingress` is true (Ingress skipped if unset) |
 | `HAMMRLY_K8S_INGRESS_PATH_PREFIX` | `/hammrly` | Path prefix; rule path is `{prefix}/sessions/{submission_id}/` |

@@ -175,7 +175,9 @@ def build_campaign_expansion_envelope(
     }
     project_id = body.get("project_id")
     if project_id is not None:
-        env["project_id"] = str(project_id).strip() or None
+        p = str(project_id).strip()
+        if p:
+            env["client_requested_project_id"] = p
     if corr:
         env["correlation"] = corr
     if items is not None:

@@ -8,6 +8,10 @@ from hammrly_orchestrator.campaign.manifest import load_campaign_items
 from hammrly_orchestrator.campaign.merge import build_job_envelope
 from hammrly_orchestrator.config import Settings
 from hammrly_orchestrator.k8s.jobset_submitter import JobSetSubmitter
+from hammrly_orchestrator.k8s.kueue_routing import (
+    cluster_queue_name_for_envelope,
+    resolve_kueue_local_queue,
+)
 from hammrly_orchestrator.networking import normalize_workload_networking
 from hammrly_orchestrator.persistence.repository import SubmissionRepository
 
@@ -40,6 +44,11 @@ class CampaignExpander:
 
     def process(self, envelope: dict[str, Any], message_id: str) -> None:
         campaign_id = str(envelope["campaign_id"])
+        try:
+            self._repository.prepare_envelope(envelope)
+        except ValueError as e:
+            logger.warning("Invalid project for campaign_id=%s: %s", campaign_id, e)
+            return
         self._repository.ensure_campaign(envelope, cluster_id=self._settings.cluster_id)
 
         if self._repository.campaign_has_jobset(campaign_id):
@@ -80,7 +89,7 @@ class CampaignExpander:
             manifest_entries.append({**entry, "item": item})
         if not manifest_entries:
             return
-        queue_name = self._settings.kueue_local_queue_for_workload_kind("headless")
+        queue_name = resolve_kueue_local_queue(self._settings, envelope)
         try:
             result = self._jobset_submitter.submit_campaign(envelope, manifest_entries=manifest_entries)
             self._repository.mark_campaign_jobset_created(
@@ -104,7 +113,8 @@ class CampaignExpander:
         message_id: str,
         items: list[dict[str, Any]],
     ) -> None:
-        queue_name = self._settings.kueue_local_queue_for_workload_kind("headless")
+        queue_name = resolve_kueue_local_queue(self._settings, envelope)
+        cq_name = cluster_queue_name_for_envelope(self._settings, envelope)
         manifest_entries: list[dict[str, Any]] = []
 
         for index, item in enumerate(items):
@@ -130,6 +140,11 @@ class CampaignExpander:
                 )
                 continue
 
+            job_env["project_id"] = envelope.get("project_id")
+            if envelope.get("client_requested_project_id"):
+                job_env["client_requested_project_id"] = envelope["client_requested_project_id"]
+            job_env["_project_flags"] = envelope.get("_project_flags") or {}
+
             self._repository.record_received(
                 job_env,
                 queue_name=queue_name,
@@ -138,6 +153,7 @@ class CampaignExpander:
                 campaign_id=campaign_id,
                 item_key=item_key,
                 completion_index=index,
+                cluster_queue_name=cq_name,
             )
             self._repository.adjust_campaign_status_count(campaign_id, "received", 1)
             manifest_entries.append(

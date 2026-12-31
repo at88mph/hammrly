@@ -12,6 +12,21 @@ class Base(DeclarativeBase):
     pass
 
 
+class Project(Base):
+    __tablename__ = "projects"
+
+    project_id: Mapped[str] = mapped_column(String(256), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(256), index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(253), nullable=False)
+    flags: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
 class Campaign(Base):
     __tablename__ = "campaigns"
 
@@ -19,6 +34,7 @@ class Campaign(Base):
     tenant_id: Mapped[str] = mapped_column(String(256), index=True, nullable=False)
     user_id: Mapped[str] = mapped_column(String(512), index=True, nullable=False)
     project_id: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+    client_requested_project_id: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
     name: Mapped[str] = mapped_column(String(253), nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(32), index=True, nullable=False, default="accepted")
@@ -47,6 +63,7 @@ class Submission(Base):
     job_id: Mapped[str] = mapped_column(String(36), unique=True, index=True, nullable=False)
     tenant_id: Mapped[str] = mapped_column(String(256), index=True, nullable=False)
     project_id: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+    client_requested_project_id: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
     user_id: Mapped[str] = mapped_column(String(512), index=True, nullable=False)
     status: Mapped[str] = mapped_column(String(32), index=True, nullable=False, default="received")
     status_detail: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
@@ -73,6 +90,9 @@ class Submission(Base):
     )
     item_key: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     completion_index: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    billing_cpu_millicores: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    billing_memory_bytes: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    cluster_queue_name: Mapped[Optional[str]] = mapped_column(String(253), nullable=True)
 
     events: Mapped[list["SubmissionEvent"]] = relationship(
         "SubmissionEvent",
@@ -113,3 +133,23 @@ class UserNotification(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     read_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class UsageInterval(Base):
+    __tablename__ = "usage_intervals"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    submission_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("submissions.submission_id", ondelete="CASCADE"), index=True
+    )
+    tenant_id: Mapped[str] = mapped_column(String(256), nullable=False)
+    user_id: Mapped[str] = mapped_column(String(512), nullable=False)
+    project_id: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+    campaign_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ended_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    cpu_millicores: Mapped[int] = mapped_column(Integer, nullable=False)
+    memory_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    gpu_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    queue_name: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+    cluster_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)

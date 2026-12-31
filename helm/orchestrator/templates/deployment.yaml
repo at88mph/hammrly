@@ -109,6 +109,18 @@ spec:
             {{- $kueueCfg := index $session "kueue" | default dict }}
             - name: HAMMRLY_KUEUE_LOCAL_QUEUE_DEFAULT
               value: {{ $kueueCfg.localQueueDefault | default "default" | quote }}
+            - name: HAMMRLY_KUEUE_ROUTING_MODE
+              value: {{ $kueueCfg.routingMode | default "legacy" | quote }}
+            - name: HAMMRLY_KUEUE_PROVISIONING_MODE
+              value: {{ $kueueCfg.provisioningMode | default "labels_only" | quote }}
+            {{- if $kueueCfg.tenantCohortName | default "" | trim }}
+            - name: HAMMRLY_KUEUE_TENANT_COHORT_NAME
+              value: {{ $kueueCfg.tenantCohortName | quote }}
+            {{- end }}
+            - name: HAMMRLY_KUEUE_QUOTA_SYNC_ENABLED
+              value: {{ ternary "true" "false" ($kueueCfg.quotaSyncEnabled | default false) | quote }}
+            - name: HAMMRLY_KUEUE_QUOTA_SYNC_INTERVAL_SEC
+              value: {{ $kueueCfg.quotaSyncIntervalSec | default 30 | quote }}
             {{- $kinds := index $session "kinds" | default dict }}
             {{- range $kind, $cfg := $kinds }}
 

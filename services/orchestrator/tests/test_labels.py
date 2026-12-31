@@ -6,6 +6,7 @@ import unittest
 from hammrly_orchestrator.k8s.labels import (
     LABEL_JOB_ID,
     LABEL_MANAGED_BY,
+    LABEL_PROJECT_ID,
     LABEL_USER_ID,
     VALUE_MANAGED_BY_ORCHESTRATOR,
     base_labels_for_job,
@@ -41,6 +42,7 @@ class TestBaseLabels(unittest.TestCase):
             "job_id": "550e8400-e29b-41d4-a716-446655440002",
             "tenant_id": "t1",
             "user_id": "user-1",
+            "project_id": "personal-abc",
             "workload": {"kind": "headless", "name": "n1", "image": "img:latest"},
         }
         uid_l = normalize_user_id_label_value("user-1")
@@ -54,6 +56,7 @@ class TestBaseLabels(unittest.TestCase):
         self.assertEqual(labels[LABEL_MANAGED_BY], VALUE_MANAGED_BY_ORCHESTRATOR)
         self.assertEqual(labels[LABEL_USER_ID], uid_l)
         self.assertEqual(labels[LABEL_JOB_ID], jid_l)
+        self.assertIn(LABEL_PROJECT_ID, labels)
 
 
 if __name__ == "__main__":

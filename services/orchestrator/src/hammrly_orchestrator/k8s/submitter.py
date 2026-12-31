@@ -41,6 +41,8 @@ from hammrly_orchestrator.k8s.edge_binding import (
     edge_strategy_for_settings,
     ingress_path_for_workload,
 )
+from hammrly_orchestrator.k8s.kueue_provision import KueueProvisioner
+from hammrly_orchestrator.k8s.kueue_routing import resolve_kueue_local_queue, resolve_submit_namespace
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +77,11 @@ class KubernetesSubmitter:
         self._batch = client.BatchV1Api()
         self._core = client.CoreV1Api()
         self._net = client.NetworkingV1Api()
+        self._custom: client.CustomObjectsApi | None = None
+        mode = settings.kueue_provisioning_mode.strip().lower()
+        if mode != "labels_only":
+            self._custom = client.CustomObjectsApi()
+        self._provisioner = KueueProvisioner(settings, self._custom)
 
     def _configure_client(self) -> None:
         try:
@@ -90,16 +97,18 @@ class KubernetesSubmitter:
                 logger.info("Kubernetes client: loaded default kubeconfig")
 
     def submit(self, envelope: dict[str, Any]) -> Tuple[V1Job, SessionAccessDescriptor]:
-        ns = self._settings.k8s_namespace
+        ns = resolve_submit_namespace(self._settings, envelope)
         workload = envelope["workload"]
         submission_id = envelope["submission_id"]
 
         if workload.get("needs_ingress") and not workload.get("needs_service"):
             raise ValueError("needs_ingress requires needs_service")
 
+        self._provisioner.ensure_for_envelope(envelope, namespace=ns)
+
         user_id_label = normalize_user_id_label_value(envelope["user_id"])
         job_id_label = normalize_job_id_label_value(str(envelope["job_id"]))
-        queue_name = self._settings.kueue_local_queue_for_workload_kind(str(workload["kind"]))
+        queue_name = resolve_kueue_local_queue(self._settings, envelope)
 
         job_name, svc_name, ing_name = resource_names_from_submission(submission_id)
         labels = base_labels_for_job(

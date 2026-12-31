@@ -12,6 +12,39 @@ class Base(DeclarativeBase):
     pass
 
 
+class Project(Base):
+    __tablename__ = "projects"
+
+    project_id: Mapped[str] = mapped_column(String(256), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(256), index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(253), nullable=False)
+    flags: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class UsageInterval(Base):
+    __tablename__ = "usage_intervals"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    submission_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
+    tenant_id: Mapped[str] = mapped_column(String(256), nullable=False)
+    user_id: Mapped[str] = mapped_column(String(512), nullable=False)
+    project_id: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+    campaign_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ended_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    cpu_millicores: Mapped[int] = mapped_column(Integer, nullable=False)
+    memory_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    gpu_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    queue_name: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+    cluster_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+
+
 class Campaign(Base):
     __tablename__ = "campaigns"
 

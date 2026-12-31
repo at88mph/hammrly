@@ -15,8 +15,11 @@ from hammrly_orchestrator.k8s.labels import (
     normalize_job_id_label_value,
     normalize_user_id_label_value,
 )
+from hammrly_orchestrator.billing.resources import billing_snapshot_from_workload
 from hammrly_orchestrator.k8s.pod_spec import effective_gpu_count
+from hammrly_orchestrator.persistence.billing import sync_usage_interval_on_status_change
 from hammrly_orchestrator.k8s.workload_error import compact_error_payload, status_detail_from_error
+from hammrly_orchestrator.envelope_prepare import enrich_envelope_projects
 from hammrly_orchestrator.persistence.models import (
     Campaign,
     Submission,
@@ -100,6 +103,48 @@ class SubmissionRepository:
     def _counts_adjust(counts: dict[str, Any], key: str, delta: int) -> None:
         counts[key] = max(0, SubmissionRepository._counts_get(counts, key) + delta)
 
+    def prepare_envelope(self, envelope: dict[str, Any]) -> None:
+        """Resolve effective project_id and flags (personal vs team)."""
+        with self._session() as session:
+            enrich_envelope_projects(session, envelope)
+
+    def record_project_rejected(
+        self,
+        envelope: dict[str, Any],
+        *,
+        redis_message_id: Optional[str],
+        detail: str,
+        cluster_id: str,
+    ) -> None:
+        """Persist a poison submission when project resolution fails."""
+        now = datetime.now(timezone.utc)
+        sid = envelope["submission_id"]
+        workload = envelope.get("workload") or {}
+        with self._session() as session:
+            row = session.get(Submission, sid)
+            if row is None:
+                row = Submission(
+                    submission_id=sid,
+                    job_id=str(envelope["job_id"]).strip(),
+                    tenant_id=envelope["tenant_id"],
+                    user_id=envelope["user_id"],
+                    status="dead_letter",
+                    status_detail=detail[:2000],
+                    queue_name="n/a",
+                    cluster_id=cluster_id,
+                    redis_stream_message_id=redis_message_id,
+                    priority=workload.get("priority"),
+                    gpu_count=effective_gpu_count(workload) if isinstance(workload, dict) else 0,
+                    created_at=now,
+                    updated_at=now,
+                )
+                session.add(row)
+            else:
+                row.status = "dead_letter"
+                row.status_detail = detail[:2000]
+                self._touch(now, row)
+            self._add_event(session, sid, "invalid_project", {"detail": detail})
+
     def record_received(
         self,
         envelope: dict[str, Any],
@@ -110,12 +155,20 @@ class SubmissionRepository:
         campaign_id: Optional[str] = None,
         item_key: Optional[str] = None,
         completion_index: Optional[int] = None,
+        cluster_queue_name: Optional[str] = None,
     ) -> None:
         workload = envelope["workload"]
         now = datetime.now(timezone.utc)
         project_id = envelope.get("project_id")
         if project_id is not None:
             project_id = str(project_id).strip() or None
+        client_req = envelope.get("client_requested_project_id")
+        if client_req is not None:
+            client_req = str(client_req).strip() or None
+        try:
+            billing_cpu, billing_mem, _ = billing_snapshot_from_workload(workload)
+        except ValueError:
+            billing_cpu, billing_mem = None, None
         summary: dict[str, Any] = {
             "kind": workload.get("kind"),
             "name": workload.get("name"),
@@ -132,6 +185,7 @@ class SubmissionRepository:
                     job_id=str(envelope["job_id"]).strip(),
                     tenant_id=envelope["tenant_id"],
                     project_id=project_id,
+                    client_requested_project_id=client_req,
                     user_id=envelope["user_id"],
                     status="received",
                     queue_name=queue_name,
@@ -144,6 +198,9 @@ class SubmissionRepository:
                     campaign_id=campaign_id,
                     item_key=item_key,
                     completion_index=completion_index,
+                    billing_cpu_millicores=billing_cpu,
+                    billing_memory_bytes=billing_mem,
+                    cluster_queue_name=cluster_queue_name,
                     created_at=now,
                     updated_at=now,
                 )
@@ -152,6 +209,16 @@ class SubmissionRepository:
             else:
                 row.redis_stream_message_id = redis_message_id or row.redis_stream_message_id
                 row.gpu_count = effective_gpu_count(workload)
+                if project_id:
+                    row.project_id = project_id
+                if client_req is not None:
+                    row.client_requested_project_id = client_req
+                if billing_cpu is not None:
+                    row.billing_cpu_millicores = billing_cpu
+                if billing_mem is not None:
+                    row.billing_memory_bytes = billing_mem
+                if cluster_queue_name:
+                    row.cluster_queue_name = cluster_queue_name
                 self._touch(now, row)
                 self._add_event(session, sid, "redelivered", {"redis_message_id": redis_message_id})
 
@@ -307,6 +374,10 @@ class SubmissionRepository:
             if err_payload is not None and not already_had_workload_error:
                 self._add_event(session, sid, "workload_error", err_payload)
             campaign_id = row.campaign_id
+            if old_status != new_status:
+                sync_usage_interval_on_status_change(
+                    session, row, old_status=old_status, new_status=new_status, now=now
+                )
             if campaign_id and old_status != new_status:
                 self._rollup_submission_status_in_session(
                     session,
@@ -511,6 +582,9 @@ class SubmissionRepository:
         project_id = envelope.get("project_id")
         if project_id is not None:
             project_id = str(project_id).strip() or None
+        client_req = envelope.get("client_requested_project_id")
+        if client_req is not None:
+            client_req = str(client_req).strip() or None
         summary = {
             "kind": template.get("kind"),
             "name": template.get("name"),
@@ -526,6 +600,7 @@ class SubmissionRepository:
                 tenant_id=envelope["tenant_id"],
                 user_id=envelope["user_id"],
                 project_id=project_id,
+                client_requested_project_id=client_req,
                 name=str(camp_meta.get("name") or "campaign"),
                 description=camp_meta.get("description"),
                 status="accepted",

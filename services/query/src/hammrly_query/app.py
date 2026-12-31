@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Annotated, Any, AsyncIterator, Generator, Optional
 from uuid import UUID
 
@@ -19,6 +19,9 @@ from hammrly_query.config import Settings
 from hammrly_query.contract_types import PayloadSummary, WorkloadKind, parse_payload_summary
 from hammrly_query.job_index import get_job_index, index_owned_by_principal, index_to_detail
 from hammrly_query.jwt_auth import Principal, validate_bearer_token
+from hammrly_query.projects import get_project, list_projects
+from hammrly_query.quota_redis import read_clusterqueue_quota, read_localqueue_quota
+from hammrly_query.usage import aggregate_usage
 from hammrly_query.repository import (
     count_unread_notifications,
     counts_int,
@@ -524,6 +527,132 @@ def list_my_interactive_jobs(
         limit=lim,
         offset=offset,
     )
+
+
+class ProjectItem(BaseModel):
+    project_id: str
+    tenant_id: str
+    name: str
+    personal: bool = False
+
+
+class UsageSummaryResponse(BaseModel):
+    interval_count: int
+    cpu_millicores_sum: int
+    memory_bytes_sum: int
+    gpu_count_sum: int
+    from_: str = Field(alias="from")
+    to: str
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+@router.get(
+    "/v1/projects",
+    response_model=list[ProjectItem],
+    responses={401: {"description": "Unauthenticated"}, 403: {"description": "Forbidden"}},
+)
+def list_projects_route(
+    principal: PrincipalDep,
+    db: SessionDep,
+    team_only: bool = Query(False),
+) -> list[ProjectItem]:
+    rows = list_projects(db, principal, team_only=team_only)
+    return [
+        ProjectItem(
+            project_id=r.project_id,
+            tenant_id=r.tenant_id,
+            name=r.name,
+            personal=bool((r.flags or {}).get("personal")),
+        )
+        for r in rows
+    ]
+
+
+@router.get(
+    "/v1/projects/{project_id}",
+    response_model=ProjectItem,
+    responses={
+        401: {"description": "Unauthenticated"},
+        403: {"description": "Forbidden"},
+        404: {"description": "Not found"},
+    },
+)
+def get_project_route(
+    project_id: str,
+    principal: PrincipalDep,
+    db: SessionDep,
+) -> ProjectItem:
+    row = get_project(db, principal, project_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail={"error": "not_found", "message": "Project not found"})
+    return ProjectItem(
+        project_id=row.project_id,
+        tenant_id=row.tenant_id,
+        name=row.name,
+        personal=bool((row.flags or {}).get("personal")),
+    )
+
+
+@router.get(
+    "/v1/me/usage",
+    response_model=UsageSummaryResponse,
+    responses={401: {"description": "Unauthenticated"}, 403: {"description": "Forbidden"}},
+)
+def get_my_usage(
+    principal: PrincipalDep,
+    db: SessionDep,
+    from_ts: Optional[datetime] = Query(None, alias="from"),
+    to_ts: Optional[datetime] = Query(None, alias="to"),
+) -> UsageSummaryResponse:
+    end = to_ts or datetime.now(timezone.utc)
+    start = from_ts or datetime(1970, 1, 1, tzinfo=timezone.utc)
+    data = aggregate_usage(
+        db,
+        principal,
+        from_ts=start,
+        to_ts=end,
+        user_id=principal.user_id,
+    )
+    return UsageSummaryResponse.model_validate(data)
+
+
+@router.get(
+    "/v1/quota/localqueue/{queue_name}",
+    responses={401: {"description": "Unauthenticated"}, 404: {"description": "Unknown"}},
+)
+def get_localqueue_quota(
+    request: Request,
+    queue_name: str,
+    principal: PrincipalDep,
+) -> dict[str, Any]:
+    del principal
+    snap = read_localqueue_quota(request.app.state.redis, queue_name)
+    if snap is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"error": "quota_unknown", "message": "No quota snapshot for this LocalQueue"},
+        )
+    return snap
+
+
+@router.get(
+    "/v1/quota/clusterqueue/{queue_name}",
+    responses={401: {"description": "Unauthenticated"}, 404: {"description": "Unknown"}},
+)
+def get_clusterqueue_quota(
+    request: Request,
+    queue_name: str,
+    principal: PrincipalDep,
+) -> dict[str, Any]:
+    del principal
+    snap = read_clusterqueue_quota(request.app.state.redis, queue_name)
+    if snap is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"error": "quota_unknown", "message": "No quota snapshot for this ClusterQueue"},
+        )
+    return snap
 
 
 def _to_notification_item(row: Any) -> NotificationItem:

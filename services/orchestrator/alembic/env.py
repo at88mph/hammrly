@@ -18,8 +18,10 @@ from sqlalchemy import engine_from_config, pool
 from hammrly_orchestrator.persistence.models import (  # noqa: F401
     Base,
     Campaign,
+    Project,
     Submission,
     SubmissionEvent,
+    UsageInterval,
     UserNotification,
 )
 

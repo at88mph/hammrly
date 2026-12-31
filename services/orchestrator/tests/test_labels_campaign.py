@@ -14,6 +14,7 @@ def test_base_labels_for_campaign_jobset() -> None:
             "campaign_id": "c",
             "tenant_id": "t",
             "user_id": "user-1",
+            "project_id": "personal-test",
             "template": {"kind": "headless"},
         },
         kueue_queue_name="headless-q",

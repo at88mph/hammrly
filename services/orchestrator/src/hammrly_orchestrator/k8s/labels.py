@@ -9,7 +9,9 @@ LABEL_SUBMISSION_ID = "hammrly.io/submission-id"
 LABEL_JOB_ID = "hammrly.io/job-id"
 LABEL_TENANT_ID = "hammrly.io/tenant-id"
 LABEL_USER_ID = "hammrly.io/user-id"
+LABEL_PROJECT_ID = "hammrly.io/project-id"
 LABEL_WORKLOAD_KIND = "hammrly.io/workload-kind"
+KUEUE_PRIORITY_CLASS_LABEL = "kueue.x-k8s.io/priority-class"
 LABEL_CAMPAIGN_ID = "hammrly.io/campaign-id"
 LABEL_CAMPAIGN_JOBSET = "hammrly.io/campaign-jobset"
 VALUE_CAMPAIGN_JOBSET_INDEXED = "indexed"
@@ -38,6 +40,18 @@ def normalize_user_id_label_value(user_id: str) -> str:
     return candidate[:_LABEL_VALUE_MAX_LEN]
 
 
+def normalize_project_id_label_value(project_id: str) -> str:
+    """Kubernetes label value for hammrly.io/project-id."""
+    trimmed = str(project_id).strip()
+    if not trimmed:
+        raise ValueError("project_id is empty")
+    if len(trimmed) <= _LABEL_VALUE_MAX_LEN and _VALID_LABEL_VALUE.fullmatch(trimmed):
+        return trimmed
+    digest = hashlib.sha256(trimmed.encode("utf-8")).hexdigest()[:32]
+    candidate = f"p-{digest}"
+    return candidate[:_LABEL_VALUE_MAX_LEN]
+
+
 def normalize_job_id_label_value(job_id: str) -> str:
     """Kubernetes label value for hammrly.io/job-id (UUID-safe; hash if needed)."""
     trimmed = str(job_id).strip()
@@ -50,6 +64,13 @@ def normalize_job_id_label_value(job_id: str) -> str:
     digest = hashlib.sha256(trimmed.encode("utf-8")).hexdigest()[:32]
     candidate = f"j-{digest}"
     return candidate[:_LABEL_VALUE_MAX_LEN]
+
+
+def _apply_kueue_priority_label(labels: dict[str, str], workload: dict[str, Any]) -> None:
+    prio = workload.get("priority")
+    if prio is None:
+        return
+    labels[KUEUE_PRIORITY_CLASS_LABEL] = str(prio).strip()
 
 
 def resource_names_from_campaign(campaign_id: str) -> tuple[str, str, str]:
@@ -72,15 +93,20 @@ def base_labels_for_campaign_jobset(
 ) -> dict[str, str]:
     campaign_id = str(envelope["campaign_id"]).strip()
     template = envelope["template"]
+    project_id = str(envelope.get("project_id") or "").strip()
+    if not project_id:
+        raise ValueError("envelope.project_id is required for cluster labels")
     labels: dict[str, str] = {
         LABEL_MANAGED_BY: VALUE_MANAGED_BY_ORCHESTRATOR,
         LABEL_TENANT_ID: envelope["tenant_id"],
         LABEL_USER_ID: user_id_label_value,
+        LABEL_PROJECT_ID: normalize_project_id_label_value(project_id),
         LABEL_WORKLOAD_KIND: str(template.get("kind") or "headless"),
         LABEL_CAMPAIGN_ID: campaign_id,
         LABEL_CAMPAIGN_JOBSET: VALUE_CAMPAIGN_JOBSET_INDEXED,
         KUEUE_LOCAL_QUEUE_LABEL: kueue_queue_name,
     }
+    _apply_kueue_priority_label(labels, template)
     extra = template.get("labels")
     if isinstance(extra, dict):
         for k, v in extra.items():
@@ -108,15 +134,20 @@ def base_labels_for_job(
     job_id_label_value: str,
 ) -> dict[str, str]:
     workload = envelope["workload"]
+    project_id = str(envelope.get("project_id") or "").strip()
+    if not project_id:
+        raise ValueError("envelope.project_id is required for cluster labels")
     labels: dict[str, str] = {
         LABEL_MANAGED_BY: VALUE_MANAGED_BY_ORCHESTRATOR,
         LABEL_SUBMISSION_ID: envelope["submission_id"],
         LABEL_JOB_ID: job_id_label_value,
         LABEL_TENANT_ID: envelope["tenant_id"],
         LABEL_USER_ID: user_id_label_value,
+        LABEL_PROJECT_ID: normalize_project_id_label_value(project_id),
         LABEL_WORKLOAD_KIND: str(workload["kind"]),
         KUEUE_LOCAL_QUEUE_LABEL: kueue_queue_name,
     }
+    _apply_kueue_priority_label(labels, workload)
     cid = envelope.get("campaign_id")
     if cid:
         labels[LABEL_CAMPAIGN_ID] = str(cid).strip()

@@ -11,6 +11,9 @@ serviceAccount:
   name: ""
 rbac:
   create: true
+# Optional ClusterRole for Kueue CQ provisioning (HAMMRLY_KUEUE_PROVISIONING_MODE=full).
+kueueRbac:
+  createClusterRole: false
 # Namespace where Jobs / Services / Ingress are created. Defaults to chart release namespace.
 k8sWorkloadNamespace: ""
 # HAMMRLY_REDIS_URL — required
@@ -51,6 +54,12 @@ desktop:
 session:
   kueue:
     localQueueDefault: "default"
+    # legacy | accounting — see docs/kueue-accounting.md
+    routingMode: legacy
+    provisioningMode: labels_only
+    tenantCohortName: ""
+    quotaSyncEnabled: false
+    quotaSyncIntervalSec: 30
   kinds:
     desktop:
       ingress:

@@ -8,18 +8,24 @@ from typing import Any, Optional
 import redis
 
 from hammrly_orchestrator.config import Settings
-from hammrly_orchestrator.k8s import KubernetesSubmitter
+from hammrly_orchestrator.k8s.submitter import KubernetesSubmitter
 from hammrly_orchestrator.k8s.drift_reconcile import start_drift_background
 from hammrly_orchestrator.k8s.job_watch import start_job_watch_background
 from hammrly_orchestrator.k8s.campaign_pod_watch import start_campaign_pod_watch_background
 from hammrly_orchestrator.k8s.jobset_submitter import JobSetSubmitter
+from hammrly_orchestrator.k8s.kueue_quota_sync import start_kueue_quota_sync_background
+from hammrly_orchestrator.k8s.kueue_routing import (
+    cluster_queue_name_for_envelope,
+    resolve_kueue_local_queue,
+)
 from hammrly_orchestrator.k8s.pod_watch import start_pod_watch_background
 from hammrly_orchestrator.campaign.expander import CampaignExpander
 from hammrly_orchestrator.campaign_listener import CampaignQueueListener
 from hammrly_orchestrator.job_index import update_job_index_after_received
 from hammrly_orchestrator.listener import JobQueueListener, install_signal_handlers
 from hammrly_orchestrator.networking import normalize_workload_networking
-from hammrly_orchestrator.persistence import SubmissionRepository, create_engine_from_url, create_session_factory
+from hammrly_orchestrator.persistence import create_engine_from_url, create_session_factory
+from hammrly_orchestrator.persistence.repository import SubmissionRepository
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +60,7 @@ def main() -> None:
     start_pod_watch_background(settings, repository, shutdown)
     start_campaign_pod_watch_background(settings, repository, shutdown)
     start_drift_background(settings, repository, shutdown)
+    start_kueue_quota_sync_background(settings, index_redis, shutdown)
 
     def on_envelope(envelope: dict[str, Any], message_id: str) -> None:
         submission_id = envelope.get("submission_id")
@@ -75,13 +82,28 @@ def main() -> None:
             logger.warning("Invalid networking for submission_id=%s: %s", submission_id, e)
             raise
 
-        queue_name = settings.kueue_local_queue_for_workload_kind(str(kind))
+        try:
+            repository.prepare_envelope(envelope)
+        except ValueError as e:
+            logger.warning("Invalid project for submission_id=%s: %s", submission_id, e)
+            if submission_id:
+                repository.record_project_rejected(
+                    envelope,
+                    redis_message_id=message_id,
+                    detail=str(e),
+                    cluster_id=settings.cluster_id,
+                )
+            return
+
+        queue_name = resolve_kueue_local_queue(settings, envelope)
+        cq_name = cluster_queue_name_for_envelope(settings, envelope)
 
         repository.record_received(
             envelope,
             queue_name=queue_name,
             cluster_id=settings.cluster_id,
             redis_message_id=message_id,
+            cluster_queue_name=cq_name,
         )
 
         try:
@@ -108,7 +130,7 @@ def main() -> None:
                     repository.mark_k8s_created(
                         submission_id,
                         job_name=job.metadata.name or "",
-                        namespace=settings.k8s_namespace,
+                        namespace=job.metadata.namespace or settings.k8s_namespace,
                         job_uid=job.metadata.uid or "",
                         resource_version=job.metadata.resource_version,
                         queue_name=queue_name,

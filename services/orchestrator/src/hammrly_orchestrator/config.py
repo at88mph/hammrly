@@ -137,6 +137,31 @@ class Settings(BaseSettings):
         default=None,
         description="LocalQueue name for workload.kind headless (optional).",
     )
+    kueue_routing_mode: str = Field(
+        default="legacy",
+        description="legacy: per-kind queues only; accounting: tenant/user/project LocalQueue names.",
+    )
+    kueue_provisioning_mode: str = Field(
+        default="labels_only",
+        description="full | localqueue_only | labels_only — Kueue CRD create permissions.",
+    )
+    kueue_tenant_cohort_name: Optional[str] = Field(
+        default=None,
+        description="Optional Kueue cohort name when provisioning ClusterQueues (mode=full).",
+    )
+    kueue_quota_sync_enabled: bool = Field(
+        default=False,
+        description="When true, sync LocalQueue/ClusterQueue status to Redis for quota hints.",
+    )
+    kueue_quota_sync_interval_sec: int = Field(
+        default=30,
+        ge=5,
+        description="Polling interval for Kueue quota sync when watch is unavailable.",
+    )
+    k8s_dedicated_namespace_per_user: bool = Field(
+        default=False,
+        description="When true, submit solo-user jobs to a per-user Kubernetes namespace.",
+    )
     k8s_service_type: str = Field(
         default="ClusterIP",
         description="Kubernetes Service type when workload.needs_service is true.",
