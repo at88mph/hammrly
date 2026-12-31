@@ -86,6 +86,7 @@ class Submission(Base):
     status: Mapped[str] = mapped_column(String(32), index=True, nullable=False, default="received")
     status_detail: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     queue_name: Mapped[str] = mapped_column(String(256), nullable=False)
+    cluster_queue_name: Mapped[Optional[str]] = mapped_column(String(253), nullable=True)
     priority: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     gpu_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     k8s_job_name: Mapped[Optional[str]] = mapped_column(String(253), nullable=True)

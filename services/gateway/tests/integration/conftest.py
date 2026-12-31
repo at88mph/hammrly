@@ -14,10 +14,26 @@ def pytest_configure(config: pytest.Config) -> None:
         "markers",
         "integration: live Hammrly stack (set HAMMRLY_INTEGRATION=1)",
     )
+    config.addinivalue_line(
+        "markers",
+        "phase1: Phase 1 Kueue accounting (set HAMMRLY_INTEGRATION_PHASE1=1)",
+    )
 
 
 def _integration_enabled() -> bool:
     return os.environ.get("HAMMRLY_INTEGRATION", "").strip() == "1"
+
+
+def _phase1_enabled() -> bool:
+    return os.environ.get("HAMMRLY_INTEGRATION_PHASE1", "").strip() == "1"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _skip_phase1_unless_enabled(request: pytest.FixtureRequest) -> None:
+    if request.node.get_closest_marker("phase1") and not _phase1_enabled():
+        pytest.skip(
+            "Phase 1 tests skipped. Set HAMMRLY_INTEGRATION_PHASE1=1 with HAMMRLY_INTEGRATION=1."
+        )
 
 
 @pytest.fixture(scope="session")

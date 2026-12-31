@@ -149,6 +149,57 @@ VALUES ('lsst-prep', 'science-users', 'LSST prep', '{}'::jsonb);
 
 Platform-wide **ResourceFlavor** / node labels must match your three-node pool (CPU-only dev clusters can omit GPU from CQ `coveredResources`).
 
+## Phase 1 acceptance tests (deployed cluster)
+
+Automated checks live in the gateway integration suite. They submit a **single-item headless campaign** (`POST /v2/campaigns`), read routing from Query, wait for **`status: succeeded`**, and optionally verify **JobSet** labels in Kubernetes.
+
+**Prerequisites**
+
+| Requirement | Notes |
+|-------------|--------|
+| Orchestrator | `HAMMRLY_KUEUE_ROUTING_MODE=accounting`, K8s submit, JobSet controller, job watch |
+| Kueue | Cohort + ClusterQueues + LocalQueues matching Hammrly names for your test tenant/user/project |
+| Query | New image exposing `cluster_queue_name` on `GET /v1/jobs/{job_id}` |
+| Team project | Seed `projects` row for `HAMMRLY_INTEGRATION_PROJECT` when running the team case |
+
+**Run** (from laptop or CI with network access to gateway/query):
+
+```bash
+cd services/gateway
+pip install -e ".[dev]"
+
+export HAMMRLY_INTEGRATION=1
+export HAMMRLY_INTEGRATION_PHASE1=1
+export HAMMRLY_GATEWAY_URL='https://your-gateway'
+export HAMMRLY_QUERY_URL='https://your-query'
+export HAMMRLY_JWT_DEV_HMAC_SECRET='your-dev-secret-at-least-32-chars-long!!'
+
+# Align with JWT tenant / Helm accounting routing
+export HAMMRLY_INTEGRATION_TENANT='science-users'
+export HAMMRLY_INTEGRATION_SUB='you@example.com'
+
+# Team case: project_id must exist in Postgres for this tenant
+export HAMMRLY_INTEGRATION_PROJECT='lsst-prep'
+
+# Optional: headless image pullable by worker nodes
+export HAMMRLY_HEADLESS_IMAGE='busybox:1.36'
+export HAMMRLY_INTEGRATION_TIMEOUT_SEC=600
+
+# Optional: assert JobSet labels via kubeconfig (API server reachable from test runner)
+export HAMMRLY_INTEGRATION_K8S_VERIFY=1
+export HAMMRLY_INTEGRATION_WORKLOAD_NAMESPACE='hammrly-workloads'
+
+python3 -m pytest tests/integration/test_phase1_accounting_headless.py -v -m phase1
+```
+
+**What passes**
+
+1. **Personal** — no `project_id` on submit → `queue_name` `lq-<tenant>-u-<user>-batch`, `project_id` `personal-…`, `cluster_queue_name` `cq-<tenant>-u-<user>`.
+2. **Team** — `project_id` set → `lq-<tenant>-p-<project>-batch` and `cq-<tenant>-p-<project>`.
+3. Headless workload completes (`succeeded`).
+
+Failure on `queue_name` mismatch usually means orchestrator is still on **`legacy`** routing or Kueue objects were not created for those names.
+
 ## Provisioning
 
 `HAMMRLY_KUEUE_PROVISIONING_MODE`:

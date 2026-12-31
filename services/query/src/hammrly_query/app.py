@@ -158,6 +158,7 @@ class JobDetailResponse(BaseModel):
     status: str
     status_detail: Optional[str] = None
     queue_name: str
+    cluster_queue_name: Optional[str] = None
     priority: Optional[int] = None
     gpu_count: int = 0
     cluster_id: str
@@ -304,6 +305,7 @@ def _to_detail(row: Any, events: list[Any]) -> JobDetailResponse:
         status=row.status,
         status_detail=row.status_detail,
         queue_name=row.queue_name,
+        cluster_queue_name=getattr(row, "cluster_queue_name", None),
         priority=row.priority,
         gpu_count=row.gpu_count,
         cluster_id=row.cluster_id,

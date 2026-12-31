@@ -59,3 +59,17 @@ python3 -m pytest tests/integration/ -v -m integration
 ```
 
 `docker compose` alone does **not** run notebook workloads in Kubernetes; use a cluster install of [`helm/stack`](../../helm/stack) with `orchestrator.k8sSubmitEnabled: true` and ingress configured.
+
+### Phase 1 acceptance (headless / accounting)
+
+With **`HAMMRLY_KUEUE_ROUTING_MODE=accounting`** and Kueue objects matching [kueue-accounting.md](../../docs/kueue-accounting.md):
+
+```bash
+export HAMMRLY_INTEGRATION=1
+export HAMMRLY_INTEGRATION_PHASE1=1
+# … gateway/query URLs, JWT secret, HAMMRLY_INTEGRATION_TENANT, optional HAMMRLY_INTEGRATION_PROJECT
+
+python3 -m pytest tests/integration/test_phase1_accounting_headless.py -v -m phase1
+```
+
+See the doc for seed SQL, optional `HAMMRLY_INTEGRATION_K8S_VERIFY=1`, and env reference.
