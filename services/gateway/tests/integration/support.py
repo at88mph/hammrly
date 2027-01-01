@@ -176,11 +176,14 @@ def submit_desktop_session(
     client: httpx.Client,
     settings: IntegrationSettings,
     token: str,
+    *,
+    project_id: Optional[str] = None,
 ) -> dict[str, Any]:
-    body = {
-        "project_id": settings.project_id,
+    body: dict[str, Any] = {
         "workload": desktop_workload(settings),
     }
+    if project_id is not None:
+        body["project_id"] = project_id
     r = client.post(
         f"{settings.gateway_url}/v2/session",
         json=body,
@@ -200,11 +203,14 @@ def submit_notebook_session(
     client: httpx.Client,
     settings: IntegrationSettings,
     token: str,
+    *,
+    project_id: Optional[str] = None,
 ) -> dict[str, Any]:
-    body = {
-        "project_id": settings.project_id,
+    body: dict[str, Any] = {
         "workload": notebook_workload(settings),
     }
+    if project_id is not None:
+        body["project_id"] = project_id
     r = client.post(
         f"{settings.gateway_url}/v2/session",
         json=body,

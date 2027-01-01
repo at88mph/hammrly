@@ -177,7 +177,7 @@ def build_campaign_expansion_envelope(
     if project_id is not None:
         p = str(project_id).strip()
         if p:
-            env["client_requested_project_id"] = p
+            env["project_id"] = p
     if corr:
         env["correlation"] = corr
     if items is not None:

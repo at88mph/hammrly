@@ -45,6 +45,17 @@ app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
+{{/*
+Fail when jwt.devHmacSecret and jwt.issuer are both set (mutually exclusive auth modes).
+*/}}
+{{- define "hammrly-query.validateJwtConfig" -}}
+{{- $dev := .Values.jwt.devHmacSecret | default "" | trim -}}
+{{- $iss := .Values.jwt.issuer | default "" | trim -}}
+{{- if and $dev $iss -}}
+{{- fail "query jwt: devHmacSecret and issuer are mutually exclusive — use dev HMAC for local/integration OR issuer with JWKS for OIDC, not both" -}}
+{{- end -}}
+{{- end }}
+
 {{/* database: inline | assembled | invalid — url with "://" = full DSN; else with Secret = host:port/db */}}
 {{- define "hammrly-query.databaseMode" -}}
 {{- $db := .Values.database -}}

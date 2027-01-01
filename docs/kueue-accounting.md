@@ -214,7 +214,7 @@ See plan notes on **Kyverno generate** and **Kueue-only ClusterRole** for restri
 
 ## Projects
 
-- **Team project:** client sends `project_id` on submit → stored as `client_requested_project_id` on the envelope.
+- **Team project:** client sends `project_id` on submit → gateway places it on the job/campaign envelope as `project_id`; orchestrator validates and persists `client_requested_project_id` when the client chose a team project.
 - **Personal:** omit `project_id` → orchestrator creates `personal-<hash>` per `(tenant_id, user_id)`.
 - Kubernetes labels: `hammrly.io/tenant-id`, `hammrly.io/project-id`, `hammrly.io/user-id`.
 

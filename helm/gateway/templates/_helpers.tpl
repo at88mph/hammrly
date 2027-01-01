@@ -51,6 +51,17 @@ Chart version label
 {{/*
 Normalized HTTP path prefix (leading slash, no trailing); empty when httpPathPrefix is unset.
 */}}
+{{/*
+Fail when jwt.devHmacSecret and jwt.issuer are both set (mutually exclusive auth modes).
+*/}}
+{{- define "hammrly-gateway.validateJwtConfig" -}}
+{{- $dev := .Values.jwt.devHmacSecret | default "" | trim -}}
+{{- $iss := .Values.jwt.issuer | default "" | trim -}}
+{{- if and $dev $iss -}}
+{{- fail "gateway jwt: devHmacSecret and issuer are mutually exclusive — use dev HMAC for local/integration OR issuer with JWKS for OIDC, not both" -}}
+{{- end -}}
+{{- end }}
+
 {{- define "hammrly-gateway.httpPathPrefixNormalized" -}}
 {{- $p := .Values.httpPathPrefix | default "" | trim -}}
 {{- if $p -}}

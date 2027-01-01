@@ -24,6 +24,17 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
+{{/*
+Fail when jwt.devHmacSecret and jwt.issuer are both set (mutually exclusive auth modes).
+*/}}
+{{- define "hammrly-catalog.validateJwtConfig" -}}
+{{- $dev := .Values.jwt.devHmacSecret | default "" | trim -}}
+{{- $iss := .Values.jwt.issuer | default "" | trim -}}
+{{- if and $dev $iss -}}
+{{- fail "catalog jwt: devHmacSecret and issuer are mutually exclusive — use dev HMAC for local/integration OR issuer with JWKS for OIDC, not both" -}}
+{{- end -}}
+{{- end }}
+
 {{- define "hammrly-catalog.httpPathPrefixNormalized" -}}
 {{- $p := .Values.httpPathPrefix | default "" | trim -}}
 {{- if $p -}}

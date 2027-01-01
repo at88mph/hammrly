@@ -71,7 +71,7 @@ def build_envelope(
     if project_id is not None:
         p = str(project_id).strip()
         if p:
-            env["client_requested_project_id"] = p
+            env["project_id"] = p
     if correlation:
         corr: dict[str, Any] = {}
         for k in ("trace_id", "span_id", "client_request_id"):

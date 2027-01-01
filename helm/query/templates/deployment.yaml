@@ -3,6 +3,7 @@
 {{- if eq $dbMode "invalid" -}}
 {{- fail "query.database: set database.url to a full DSN (must contain ://) for dev, or set database.existingSecret with secretKeys.username/password and database.url as host:port/dbname" -}}
 {{- end -}}
+{{- include "hammrly-query.validateJwtConfig" . -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
